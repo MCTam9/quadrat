@@ -2,9 +2,10 @@
 
 Quadrat takes a square of ground anywhere on earth and describes it from open
 data: buildings, streets, land use,
-terrain, land cover, climate and, in Great Britain, planning constraints. It
-computes urban metrics (floor space index, ground space index, street and block
-structure, land use mix, slope, degree days, solar and wind) and writes them out
+terrain, land cover, climate and, in England, planning constraints. It
+computes urban metrics (floor space index and ground space index — how dense
+and how built-up the area is — plus street and block structure, land use mix,
+slope, heating and cooling degree days, solar and wind) and writes them out
 as an A3 PDF sheet and as CAD and GIS files. It is aimed at architects, urban
 designers and planners who need a quick, repeatable site analysis at the start of
 a project. Everything it reads is free to use and needs no API keys.
@@ -41,7 +42,8 @@ sce report --coords -0.1276,51.5074 --name london --radius 1200 \
 ```
 
 This writes into `out/`: the A3 sheet `london.pdf`, the dossier
-`london.dossier.json`, and the GeoPackage and DXF. The first run for a site
+`london.dossier.json` (every metric, source and licence as JSON), and the
+GeoPackage and DXF. The first run for a site
 fetches data over the network (about a minute) and caches it; later runs are
 fast. `sce report --help` lists every option.
 
@@ -54,7 +56,7 @@ sce attribution    # regenerate ATTRIBUTION.md from the provider registry
 ```
 
 `sce compare` puts two to four sites on one A3 sheet (`out/compare.pdf`) with every
-figure-ground drawn at the same scale. It normalises but deliberately does not
+figure-ground (building footprint plan) drawn at the same scale. It normalises but deliberately does not
 score or rank: weighting one site against another is the client's judgement, and
 a test enforces that no row declares a preferred direction.
 
@@ -97,13 +99,13 @@ generated from the provider registry rather than written by hand.
 | Layer | Source | Licence | Coverage |
 |---|---|---|---|
 | Buildings | OpenStreetMap (Overpass), then Overture Maps (needs `sce[overture]`), then map tiles | ODbL | Global |
-| Streets, land use, amenities | OpenStreetMap | ODbL | Global |
+| Streets, land use, amenities | OpenStreetMap (Overpass), then map tiles | ODbL | Global |
 | Building heights (fallback) | Global Human Settlement Layer (GHSL) | CC BY 4.0 | Global, about 100 m |
 | Building heights (measured) | Environment Agency 1 m LiDAR | OGL v3.0 | England only |
 | Terrain | Copernicus GLO-30 | ESA COPDEM licence | Global; a surface model, not bare earth |
 | Terrain, bare earth (opt-in) | FABDEM, via `--dtm fabdem` | CC BY-NC-SA 4.0 | Global; non-commercial, tiles supplied by you |
 | Land cover | ESA WorldCover | CC BY 4.0 | Global |
-| Climate | ERA5 reanalysis via Open-Meteo | CC BY 4.0 | Global; Open-Meteo's free tier is non-commercial |
+| Climate | ERA5 historical weather reanalysis via Open-Meteo | CC BY 4.0 | Global; Open-Meteo's free tier is non-commercial |
 | Planning constraints | planning.data.gov.uk | OGL v3.0 | England only |
 
 Two conditions are enforced in code. The GeoPackage and DXF exports carry
@@ -114,15 +116,15 @@ in, and its licence is then printed on the sheet.
 The MIT licence in [LICENSE](LICENSE) covers this source code only. Data the tool
 retrieves keeps its own terms.
 
-OSM queries fall back across several Overpass servers, because the main public one
-often answers "at capacity". Override the list with `SCE_OVERPASS_URLS`
-(comma-separated).
+OSM queries fall back across several Overpass servers (OpenStreetMap's query
+API), because the main public one often answers "at capacity". Override the list
+with `SCE_OVERPASS_URLS` (comma-separated).
 
 In the web app, buildings, streets, land use and amenities are first drawn within a
-couple of seconds from OpenFreeMap vector tiles (OpenMapTiles schema), flagged as
-drafts, and replaced by the Overpass result when it arrives. If Overpass has not
-answered within `SCE_OVERPASS_BUDGET_S` seconds (default 90) or fails, the tile layers
-become the final result, marked approximate in the layer notes.
+couple of seconds from OpenFreeMap vector map tiles, flagged as drafts, and
+replaced by the full OpenStreetMap (Overpass) result when it arrives. If Overpass
+has not answered within `SCE_OVERPASS_BUDGET_S` seconds (default 90) or fails, the
+tile layers become the final result, marked approximate in the layer notes.
 
 ## Output formats
 
@@ -132,20 +134,21 @@ or ticked in the web app's download panel, which returns them as one ZIP.
 
 | `--export` | File | What it is |
 |---|---|---|
-| always | `<site>.pdf` | A3 landscape vector sheet, figure-ground dominant |
-| `json` / always | `<site>.dossier.json` | Every metric, source, licence, retrieval date and git SHA |
-| `gpkg` | `<site>.gpkg` | Layered GeoPackage in the site's metric CRS, plus QGIS `.qml` styles. Written by a built-in sqlite3 writer, no GDAL needed |
+| always | `<site>.pdf` | A3 landscape vector sheet, led by the building figure-ground map |
+| `json` / always | `<site>.dossier.json` | Machine-readable JSON summary: every metric, source, licence, retrieval date and git SHA |
+| `gpkg` | `<site>.gpkg` | Layered GIS GeoPackage in metres, plus QGIS `.qml` styles. Written by a built-in sqlite3 writer, no GDAL needed |
 | `dxf` | `<site>.dxf` | Real-world metres, layered for AutoCAD, Rhino, Revit, Vectorworks |
 | `3dm` | `<site>.3dm` | Rhino model: buildings with known heights as solids, the rest as flat curves (needs `[rhino]`) |
 | `svg` | `<site>.svg` | Plan drawing, 1 unit = 1 m, one group per CAD layer |
-| `geojson` | `<site>.geojson` | Every layer in WGS84, with height and height source per building |
+| `geojson` | `<site>.geojson` | Every layer in standard lat/lon (WGS84), with height and height source per building |
 | `glb`, `obj` | `<site>.glb`, `.obj` | 3D mesh: terrain with buildings on it (needs `[mesh]`) |
-| `epw` | `<site>.epw` | EnergyPlus weather file (typical meteorological year) |
-| `png` | `<site>.png` | The sheet as a raster image |
+| `epw` | `<site>.epw` | EnergyPlus weather file (a typical year of hourly weather for energy modelling) |
+| `png` | `<site>.png` | The A3 sheet as an image |
 | `compare` command | `compare.pdf` | Two to four sites at one shared scale |
 
-The web app also writes `georef.json` and a short README into each ZIP; they
-record the CRS and local origin that the mesh and CAD files use.
+The web app also writes `georef.json` and a short README into each ZIP, recording
+the map projection and local `(0, 0)` origin that the mesh and CAD files use; the
+CLI writes `<name>.georef.json` alongside `glb` and `obj` exports.
 
 ## How it works
 
@@ -185,24 +188,28 @@ Vocabulary shared with the web app is generated, not duplicated:
 
 ### Notes on method
 
-- **Projection.** One metric CRS is chosen per site: UTM from the centroid, or
-  an equal-area projection when the site crosses a zone boundary or sits above
-  80 degrees latitude. Every metric rejects geographic (degree) input, and a
-  test asserts it.
-- **Heights are labelled by source.** Building heights come from OSM `height` or
-  `levels` tags (storeys times 3 m), with gaps measured from LiDAR in England. Where
-  OSM heights cover under 40% of footprints, FSI is derived from GHSL and says
-  so; where nothing is available it is withheld. The Rhino model draws the same
-  line: known heights become solids, the rest stay flat.
+- **Projection.** Each site is projected into a single metre-based coordinate
+  system (UTM for the site's centre, or an equal-area projection when the site
+  crosses a zone boundary or sits above 80 degrees latitude) so distances and
+  areas are measured in true metres, never degrees. A test enforces that every
+  metric rejects unprojected lat/lon input.
+- **Heights are labelled by source.** Building heights come from OpenStreetMap
+  `height` or `levels` tags (storeys × 3 m), with gaps filled from Environment
+  Agency LiDAR in England. Where OSM heights cover under 40% of footprints,
+  floor space index (FSI) is estimated from GHSL and labelled as such; where
+  nothing is available it is withheld. The Rhino model draws the same line:
+  known heights become 3D solids, the rest stay flat.
 - **Terrain is a surface model.** Copernicus GLO-30 includes rooftops and tree
-  canopy. Slope is computed after reprojecting to a metre grid, never on degrees.
-- **Footprints are unioned, not summed**, so overlapping traced buildings cannot
-  push ground space index above 1.0.
-- **Parcels are not open globally.** Block area, from polygonising the street
-  network, is the proxy.
-- **Street orientation order** follows Boeing (2019), normalised to 0 to 1.
-- **Climate is regional.** ERA5 snaps to a grid near 3 km; the sheet records the
-  offset to the grid point used.
+  canopy rather than bare ground. Slope is computed on a metre grid, never on
+  degrees.
+- **Overlapping footprints are merged, not double-counted**, so overlapping
+  traced buildings cannot push ground space index (site coverage) above 1.0.
+- **Parcels are not open globally.** Street blocks (the areas enclosed by the
+  street network) are used as a proxy.
+- **Street orientation order** measures how grid-like the street network is,
+  from 0 (irregular) to 1 (a strict grid), following Boeing (2019).
+- **Climate is regional.** ERA5 snaps to a weather grid near 3 km; the sheet
+  records the distance to the grid point used.
 
 ## Deployment
 
@@ -218,7 +225,7 @@ step-by-step setup are in [web/README.md](web/README.md#deploy).
 ## Testing
 
 ```bash
-pytest                      # about 457 offline tests, no network
+pytest                      # about 680 offline tests, no network
 pytest -m live              # opt-in tests against the real data services
 ruff check . && ruff format --check .
 
@@ -249,9 +256,10 @@ run weekly in CI. CI (`.github/workflows/ci.yml`) runs pytest and ruff on Python
   archives, so the provider reads tiles you have downloaded and licensed.
 - **Size limits.** The CLI refuses a radius above 5 km without `--force`; the web
   app limits the square to 2 km wide.
-- **Loaded sites are cached per server instance.** On serverless a request may
-  land on a different instance; the API then answers 409 and the UI reloads the
-  site.
+- **Loaded sites expire after a week.** In the web app, a loaded site is kept in
+  memory and saved as a 7-day snapshot (private Vercel Blob in production) so
+  other server instances and exports can reuse it. If a snapshot is missing or
+  has expired, the web app reloads the site automatically.
 
 ## Contributing
 

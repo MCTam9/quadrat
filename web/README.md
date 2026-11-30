@@ -99,5 +99,5 @@ from the snapshot store.
 Do not set `SCE_AUTH_DISABLED=1` in production.
 
 Limits: 300 s per request by default (Pro can raise it to 800 s) (a cold site load takes about a minute), 2 GB memory, one region. Fetched data is
-cached in each instance's `/tmp`. If a later request lands on a different instance, the API answers 409 and the UI
-reloads the site transparently.
+cached in each instance's `/tmp`, and loaded sites are snapshotted to private Vercel Blob (7-day TTL) so cold instances and the export service can restore them. If neither memory nor Blob holds the site, the API answers 409 and the UI
+reloads it transparently.
