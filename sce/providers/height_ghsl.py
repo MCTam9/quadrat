@@ -121,7 +121,22 @@ class GhslBuildingHeightProvider(Provider):
             if not datasets:
                 raise RuntimeError("ghsl_building_height: no tiles intersect AOI")
 
-            merged_arr, merged_transform = rio_merge(datasets, nodata=NODATA_SENTINEL)
+            # Read only the AOI's window (plus a few cells for bilinear resampling). Merging a
+            # whole 1000 km tile is 10^8 cells: over 2 GB at peak, which a 2 GB function dies on.
+            # Snapped to the tiles' 100 m cell grid, so the merge copies cells without resampling.
+            pad = 3 * RESOLUTION_M
+
+            def snap(v: float, origin: float, up: bool) -> float:
+                cells = (v - origin) / RESOLUTION_M
+                return origin + (math.ceil(cells) if up else math.floor(cells)) * RESOLUTION_M
+
+            window = (
+                snap(minx - pad, GRID_ORIGIN_X, False),
+                snap(miny - pad, GRID_ORIGIN_Y_TOP, False),
+                snap(maxx + pad, GRID_ORIGIN_X, True),
+                snap(maxy + pad, GRID_ORIGIN_Y_TOP, True),
+            )
+            merged_arr, merged_transform = rio_merge(datasets, bounds=window, nodata=NODATA_SENTINEL)
             merged_arr = merged_arr[0].astype(np.float32)
             merged_arr[merged_arr == NODATA_SENTINEL] = np.nan
         finally:
