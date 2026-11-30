@@ -293,15 +293,27 @@ export function typeSourceShares(fc: GeoJSON.FeatureCollection | null): { id: Us
     .filter((x) => x.share > 0);
 }
 
-/** Context buildings need only a height for massing. */
+const positive = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 0);
+
+/** Context buildings need only a top (h) and a base (b, raised building parts) for massing. */
 export function annotateContext(fc?: GeoJSON.FeatureCollection | null): GeoJSON.FeatureCollection {
   if (!fc) return EMPTY;
   return {
     ...fc,
-    features: fc.features.map((f) => {
-      const h = f.properties?.height_m;
-      return { ...f, properties: { ...f.properties, h: typeof h === "number" && h > 0 ? h : 0 } };
-    }),
+    features: fc.features.map((f) => ({
+      ...f,
+      properties: { ...f.properties, h: positive(f.properties?.height_m), b: positive(f.properties?.min_height_m) },
+    })),
+  };
+}
+
+/** Building parts: the buildings' colour props plus a base (b) for parts that start above the ground. */
+export function annotateParts(fc?: GeoJSON.FeatureCollection | null): GeoJSON.FeatureCollection {
+  if (!fc) return EMPTY;
+  const out = annotateBuildings(fc);
+  return {
+    ...out,
+    features: out.features.map((f) => ({ ...f, properties: { ...f.properties, b: positive(f.properties?.min_height_m) } })),
   };
 }
 

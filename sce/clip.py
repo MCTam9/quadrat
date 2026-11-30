@@ -57,6 +57,8 @@ def _overlaps(raster: Any, inner: AOI) -> bool:
 
 def _clip_one(layer: str, result: LayerResult, inner: AOI) -> LayerResult:
     """Cut the geometry to `inner`; the owning provider re-summarises it for that square."""
+    import geopandas as gpd
+
     import sce.providers  # noqa: F401  (registers the providers so REGISTRY is populated)
 
     from .registry import REGISTRY
@@ -66,6 +68,9 @@ def _clip_one(layer: str, result: LayerResult, inner: AOI) -> LayerResult:
     data = result.data
     if layer == "streets" and data and data.get("graph") is not None:
         data = {**data, "graph": _clip_graph(data["graph"], inner)}
+    if data and any(isinstance(v, gpd.GeoDataFrame) for v in data.values()):
+        # Geometry carried beside the main table (building parts) is cut with it.
+        data = {k: inner.clip(v) if isinstance(v, gpd.GeoDataFrame) else v for k, v in data.items()}
     clipped = replace(result, gdf=gdf, raster=raster, data=data)
     provider = REGISTRY.provider(result.provider)
     if provider is None:

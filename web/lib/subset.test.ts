@@ -62,6 +62,27 @@ describe("subsetPreview", () => {
     expect(s.buildings.features.map((f) => f.properties?.height_m)).toEqual([20]);
   });
 
+  it("keeps building parts as parts: in the square, in the ring, or promoted from the ring", () => {
+    const part = (dx: number, dy: number, h: number, extra = {}) => {
+      const f = building(dx, dy, h);
+      return { ...f, properties: { ...f.properties, min_height_m: 6, ...extra } };
+    };
+    const withParts: Preview = {
+      ...full,
+      parts: fc([part(0, 0, 40), part(150, 0, 50)]),
+      context: fc([...full.context!.features, part(300, 0, 60, { part: true })]),
+    };
+    const s = subsetPreview(withParts, from, to)!;
+    expect(s.parts!.features.map((f) => f.properties?.height_m)).toEqual([40]);
+    const moved = s.context!.features.find((f) => f.properties?.height_m === 50)!;
+    expect(moved.properties?.part).toBe(true);
+    expect(s.buildings.features.map((f) => f.properties?.height_m)).toEqual([3]);
+
+    const over = subsetPreview(withParts, from, { lon: from.lon + 300 / M.lon, lat: LAT, halfWidthM: 50 })!;
+    expect(over.parts!.features.map((f) => f.properties?.height_m)).toEqual([60]);
+    expect(over.buildings.features.map((f) => f.properties?.height_m)).toEqual([20]);
+  });
+
   it("keeps whole streets that touch the square and drops the rest", () => {
     const s = subsetPreview(full, from, to)!;
     expect(s.streets.features).toHaveLength(1); // only the y=0 street crosses +-100 m

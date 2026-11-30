@@ -48,7 +48,12 @@ export interface Preview {
   contours?: GeoJSON.FeatureCollection;
   contour_interval_m?: number | null;
   constraints?: GeoJSON.FeatureCollection;
-  /** Buildings in a ring just outside the square (props: height_m), for context massing. */
+  /**
+   * OSM building:part volumes of the square's buildings flagged has_parts (props: height_m,
+   * min_height_m, height_source, and the parent's building/use), drawn in 3D in place of the outline.
+   */
+  parts?: GeoJSON.FeatureCollection;
+  /** Buildings in a ring just outside the square (props: height_m, min_height_m), for context massing. */
   context?: GeoJSON.FeatureCollection;
 }
 

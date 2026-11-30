@@ -11,6 +11,10 @@ when its height is actually known. Where height is unknown it is written as
 a flat curve on `BLDG-FOOTPRINT` instead, so opening the file immediately
 shows a designer which buildings are massing model and which are guesses
 smoothed over as "not there" would be. Never invent a height.
+
+A building mapped with OSM `building:part` volumes (a cathedral's towers,
+nave and spire) is massed as those parts, each raised to its `min_height`,
+and its outline goes on `BLDG-FOOTPRINT` (see `sce/massing.py`).
 """
 
 from __future__ import annotations
@@ -18,9 +22,9 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-import numpy as np
 from shapely.geometry.polygon import orient
 
+from ..massing import volumes
 from ..types import LayerResult
 from ._contours import terrain_contours
 
@@ -133,37 +137,43 @@ def _extrusion_for_polygon(
 
 
 def _write_buildings(rhino3dm, doc, result: LayerResult | None) -> dict[str, int]:
+    """Massing per `sce.massing.volumes`: known heights as extrusions (building parts
+    raised to their `min_height`), every other outline as flat curves."""
     counts = {"massing": 0, "footprint_only": 0}
-    if result is None or result.gdf is None:
-        return counts
-    gdf = result.gdf
-    heights = gdf["height_m"] if "height_m" in gdf.columns else None
-    for i, geom in enumerate(gdf.geometry):
-        if geom is None or geom.is_empty or geom.geom_type not in ("Polygon", "MultiPolygon"):
+    solids, flats = volumes(result)
+    for vol in solids:
+        if vol.geom.geom_type not in ("Polygon", "MultiPolygon"):
             continue
-        height = None
-        if heights is not None:
-            h = heights.iloc[i]
-            if h is not None and not (isinstance(h, float) and np.isnan(h)) and float(h) > 0:
-                height = float(h)
-        for exterior, holes in _polygon_parts(geom):
-            if height is not None:
-                extrusion = _extrusion_for_polygon(rhino3dm, exterior, holes, height)
-                if extrusion is not None:
-                    doc.Objects.AddExtrusion(extrusion, _attrs(rhino3dm, doc, "BLDG-MASSING"))
-                    counts["massing"] += 1
-                    continue
-            # Height unknown, or extrusion failed on a degenerate ring: the flat
-            # footprint still goes on the sheet, honestly labelled as such.
-            curve = _closed_polyline_curve(rhino3dm, exterior)
-            if curve is not None:
-                doc.Objects.AddCurve(curve, _attrs(rhino3dm, doc, "BLDG-FOOTPRINT"))
+        for exterior, holes in _polygon_parts(vol.geom):
+            extrusion = _extrusion_for_polygon(rhino3dm, exterior, holes, vol.top_m - vol.bottom_m)
+            if extrusion is None:
+                # Degenerate ring: the outline still goes on the plan, honestly labelled.
+                _add_footprint(rhino3dm, doc, exterior, holes)
                 counts["footprint_only"] += 1
-            for hole in holes:
-                hole_curve = _closed_polyline_curve(rhino3dm, hole)
-                if hole_curve is not None:
-                    doc.Objects.AddCurve(hole_curve, _attrs(rhino3dm, doc, "BLDG-FOOTPRINT"))
+                continue
+            if vol.bottom_m:
+                extrusion.Translate(rhino3dm.Vector3d(0.0, 0.0, vol.bottom_m))
+            doc.Objects.AddExtrusion(extrusion, _attrs(rhino3dm, doc, "BLDG-MASSING"))
+            counts["massing"] += 1
+    for geom in flats:
+        if geom.geom_type not in ("Polygon", "MultiPolygon"):
+            continue
+        for exterior, holes in _polygon_parts(geom):
+            if _add_footprint(rhino3dm, doc, exterior, holes):
+                counts["footprint_only"] += 1
     return counts
+
+
+def _add_footprint(rhino3dm, doc, exterior, holes) -> bool:
+    curve = _closed_polyline_curve(rhino3dm, exterior)
+    if curve is None:
+        return False
+    doc.Objects.AddCurve(curve, _attrs(rhino3dm, doc, "BLDG-FOOTPRINT"))
+    for hole in holes:
+        hole_curve = _closed_polyline_curve(rhino3dm, hole)
+        if hole_curve is not None:
+            doc.Objects.AddCurve(hole_curve, _attrs(rhino3dm, doc, "BLDG-FOOTPRINT"))
+    return True
 
 
 def _write_streets(rhino3dm, doc, result: LayerResult | None) -> int:

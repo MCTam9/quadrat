@@ -10,6 +10,7 @@ import {
   annotateBuildings,
   annotateConstraints,
   annotateContext,
+  annotateParts,
   annotateContours,
   annotateStreets,
   DEFAULT_LAYERS,
@@ -339,6 +340,7 @@ export function Picker() {
 
   const buildings = useMemo(() => (prev ? annotateBuildings(prev.buildings) : null), [prev]);
   const context = useMemo(() => (prev?.context ? annotateContext(prev.context) : null), [prev]);
+  const parts = useMemo(() => (prev?.parts ? annotateParts(prev.parts) : null), [prev]);
   const streets = useMemo(() => (prev ? annotateStreets(prev.streets) : null), [prev]);
   const landuse = useMemo(() => prev?.landuse ?? null, [prev]);
   const contours = useMemo(() => (prev ? annotateContours(prev.contours, prev.contour_interval_m) : null), [prev]);
@@ -383,6 +385,7 @@ export function Picker() {
         flyTo={flyTo}
         buildings={buildings}
         context={context}
+        parts={parts}
         streets={streets}
         threeD={threeD}
         mode={layerState.mode}
