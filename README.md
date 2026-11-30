@@ -199,6 +199,11 @@ Vocabulary shared with the web app is generated, not duplicated:
   floor space index (FSI) is estimated from GHSL and labelled as such; where
   nothing is available it is withheld. The Rhino model draws the same line:
   known heights become 3D solids, the rest stay flat.
+- **Complex buildings are modelled from their parts.** Where OpenStreetMap maps
+  a building as separate parts (a cathedral's towers, nave and spire, each with
+  its own height), the 3D map and the `.3dm`, `.glb` and `.obj` exports draw
+  those parts instead of one flat-topped block. Plans, building counts and
+  floor-area figures still count each building once, from its outline.
 - **Terrain is a surface model.** Copernicus GLO-30 includes rooftops and tree
   canopy rather than bare ground. Slope is computed on a metre grid, never on
   degrees.

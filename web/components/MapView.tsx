@@ -43,6 +43,8 @@ interface Props {
   contours: GeoJSON.FeatureCollection | null;
   constraints: GeoJSON.FeatureCollection | null;
   context: GeoJSON.FeatureCollection | null;
+  /** building:part volumes drawn in 3D in place of their building's outline (props: h, b). */
+  parts?: GeoJSON.FeatureCollection | null;
   onMap?: (m: MapLibreMap | null) => void;
   initial: { lon: number; lat: number; zoom: number };
 }
@@ -205,7 +207,7 @@ export default function MapView(props: Props) {
       if (styleDark.current) blueprint(map);
       clearPlan(map);
 
-      for (const id of ["landuse", "constraints", "contours", "streets", "context", "buildings", "square", "handles"])
+      for (const id of ["landuse", "constraints", "contours", "streets", "context", "buildings", "parts", "square", "handles"])
         if (!map.getSource(id)) map.addSource(id, { type: "geojson", data: EMPTY });
 
       const hidden = { visibility: "none" } as const;
@@ -250,7 +252,7 @@ export default function MapView(props: Props) {
         id: "context-3d", type: "fill-extrusion", source: "context",
         filter: [">", ["get", "h"], 0],
         layout: { visibility: "none" },
-        paint: { "fill-extrusion-color": pal.context, "fill-extrusion-height": ["get", "h"], "fill-extrusion-opacity": 0.95 },
+        paint: { "fill-extrusion-color": pal.context, "fill-extrusion-height": ["get", "h"], "fill-extrusion-base": ["get", "b"], "fill-extrusion-opacity": 0.95 },
       });
       map.addLayer({
         id: "buildings-fill", type: "fill", source: "buildings",
@@ -271,9 +273,16 @@ export default function MapView(props: Props) {
       });
       map.addLayer({
         id: "buildings-3d", type: "fill-extrusion", source: "buildings",
-        filter: [">", ["get", "h"], 0],
+        // A building mapped with building:part volumes is drawn as those parts instead.
+        filter: ["all", [">", ["get", "h"], 0], ["!=", ["get", "has_parts"], true]],
         layout: { visibility: "none" },
         paint: { "fill-extrusion-color": buildingColour3D(latest.current.mode, styleDark.current) as never, "fill-extrusion-height": ["get", "h"], "fill-extrusion-opacity": 1 },
+      });
+      map.addLayer({
+        id: "parts-3d", type: "fill-extrusion", source: "parts",
+        filter: [">", ["get", "h"], 0],
+        layout: { visibility: "none" },
+        paint: { "fill-extrusion-color": buildingColour3D(latest.current.mode, styleDark.current) as never, "fill-extrusion-height": ["get", "h"], "fill-extrusion-base": ["get", "b"], "fill-extrusion-opacity": 1 },
       });
       map.addLayer({
         id: "contours-label", type: "symbol", source: "contours", filter: ["==", ["get", "major"], 1],
@@ -452,6 +461,7 @@ export default function MapView(props: Props) {
     setData(map, "buildings", p.buildings ?? EMPTY);
     setData(map, "streets", p.streets ?? EMPTY);
     setData(map, "context", p.context ?? EMPTY);
+    setData(map, "parts", p.parts ?? EMPTY);
     setData(map, "landuse", p.landuse ?? EMPTY);
     setData(map, "contours", p.contours ?? EMPTY);
     setData(map, "constraints", p.constraints ?? EMPTY);
@@ -466,6 +476,7 @@ export default function MapView(props: Props) {
     map.setPaintProperty("buildings-fill", "fill-color", colour);
     map.setPaintProperty("buildings-fill", "fill-opacity", p.mode === "none" ? 1 : 0.92);
     map.setPaintProperty("buildings-3d", "fill-extrusion-color", buildingColour3D(p.mode, isDark) as never);
+    map.setPaintProperty("parts-3d", "fill-extrusion-color", buildingColour3D(p.mode, isDark) as never);
     map.setFilter("buildings-missing", missingFilter(p.mode) as never);
     map.setFilter("buildings-missing-line", missingFilter(p.mode) as never);
     if (p.overlays.streets) {
@@ -478,14 +489,15 @@ export default function MapView(props: Props) {
       map.setPaintProperty("streets-line", "line-opacity", 0.8);
     }
     map.setLayoutProperty("buildings-3d", "visibility", p.threeD ? "visible" : "none");
+    map.setLayoutProperty("parts-3d", "visibility", p.threeD ? "visible" : "none");
     map.setLayoutProperty("context-3d", "visibility", p.threeD ? "visible" : "none");
-    // 3D: flat fill only for buildings without a height.
-    map.setFilter("buildings-fill", p.threeD ? ["<=", ["get", "h"], 0] : null);
+    // 3D: flat fill only for buildings without a height, or whose parts stand on them.
+    map.setFilter("buildings-fill", p.threeD ? ["any", ["<=", ["get", "h"], 0], ["==", ["get", "has_parts"], true]] : null);
     map.setFilter("context-fill", p.threeD ? ["<=", ["get", "h"], 0] : null);
 
     // Layers arriving while a site loads fade in rather than pop.
     const data: Record<string, GeoJSON.FeatureCollection | null | undefined> = {
-      buildings: p.buildings, streets: p.streets, context: p.context, landuse: p.landuse, contours: p.contours, constraints: p.constraints,
+      buildings: p.buildings, parts: p.parts, streets: p.streets, context: p.context, landuse: p.landuse, contours: p.contours, constraints: p.constraints,
     };
     for (const [id, fc] of Object.entries(data)) {
       if (!fc?.features.length) shown.current.delete(id);
@@ -496,7 +508,7 @@ export default function MapView(props: Props) {
     }
   }
 
-  useEffect(sync, [props.square, props.buildings, props.streets, props.threeD, props.mode, props.overlays, props.landuse, props.contours, props.constraints, props.context]);
+  useEffect(sync, [props.square, props.buildings, props.streets, props.threeD, props.mode, props.overlays, props.landuse, props.contours, props.constraints, props.context, props.parts]);
 
   // Follow the OS colour scheme: swap the basemap, then setup() rebuilds our layers on style.load.
   useEffect(() => {

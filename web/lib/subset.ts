@@ -63,18 +63,26 @@ export function subsetPreview(full: Preview, from: SquareState, to: SquareState)
   const ring = boxOf(to, CONTEXT_RING_M);
 
   const buildings: GeoJSON.Feature[] = [];
+  const parts: GeoJSON.Feature[] = [];
   const context: GeoJSON.Feature[] = [];
-  for (const f of [...full.buildings.features, ...(full.context?.features ?? [])]) {
+  // Building parts (3D volumes of a building) stay parts, never buildings, wherever they land.
+  const isPart = (f: GeoJSON.Feature) => f.properties?.part === true;
+  for (const [f, part] of [
+    ...full.buildings.features.map((f) => [f, false] as const),
+    ...(full.parts?.features ?? []).map((f) => [f, true] as const),
+    ...(full.context?.features ?? []).map((f) => [f, isPart(f)] as const),
+  ]) {
     const b = bboxOf(f);
     if (!b) continue;
     const [x, y] = centreOf(b);
-    if (inside(sq, x, y)) buildings.push(f);
-    else if (inside(ring, x, y)) context.push(f);
+    if (inside(sq, x, y)) (part ? parts : buildings).push(f);
+    else if (inside(ring, x, y)) context.push(part ? { ...f, properties: { ...f.properties, part: true } } : f);
   }
   return {
     ...full,
     square: squarePolygon(to),
     buildings: collection(buildings),
+    parts: collection(parts),
     context: collection(context),
     streets: crossing(full.streets, sq) ?? collection([]),
     landuse: crossing(full.landuse, sq),

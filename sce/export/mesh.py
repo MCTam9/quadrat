@@ -15,6 +15,8 @@ Groups are named like the DXF/3DM layers: `TERRAIN`, `BLDG-MASSING`,
 `BLDG-FOOTPRINT`. A building becomes a massing solid only when its height is
 actually known; otherwise it is a flat face 5 cm above the ground, so a viewer
 can see which buildings are modelled and which are not. Never invent a height.
+A building mapped with OSM `building:part` volumes is modelled as those parts
+(see `sce/massing.py`), its outline kept as a footprint.
 Roads are not modelled yet.
 """
 
@@ -25,6 +27,7 @@ from typing import Any
 
 import numpy as np
 
+from ..massing import volumes
 from ..raster import SiteRaster
 from ..types import LayerResult
 from ._georef import georef_dict, local_origin
@@ -146,54 +149,58 @@ def _base_elevation(geom, terrain: _Terrain | None) -> float:
     return float(z.min()) if z.size else 0.0
 
 
-def _known_height(value: Any) -> float | None:
-    try:
-        h = float(value)
-    except (TypeError, ValueError):
+def _flat_footprint(trimesh, local, z: float):
+    """An upward-facing triangulated face of `local` at height `z`, or None."""
+    v2, f = trimesh.creation.triangulate_polygon(local, engine="earcut")
+    v2, f = np.asarray(v2, dtype="float64"), np.asarray(f)
+    if len(f) == 0:
         return None
-    return h if np.isfinite(h) and h > 0 else None
+    # Force counter-clockwise so the face points up.
+    p0, p1, p2 = v2[f[:, 0]], v2[f[:, 1]], v2[f[:, 2]]
+    cross = (p1[:, 0] - p0[:, 0]) * (p2[:, 1] - p0[:, 1]) - (p1[:, 1] - p0[:, 1]) * (p2[:, 0] - p0[:, 0])
+    f = np.where((cross < 0)[:, None], f[:, ::-1], f)
+    v3 = np.column_stack([v2, np.full(len(v2), z)])
+    return trimesh.Trimesh(v3, f, process=False)
 
 
 def _building_meshes(trimesh, result: LayerResult | None, terrain, origin):
-    """(massing_mesh | None, footprint_mesh | None, counts)."""
+    """(massing_mesh | None, footprint_mesh | None, counts).
+
+    Massing follows `sce.massing.volumes`: a building mapped with `building:part`
+    volumes is modelled as its parts (each raised to its `min_height`), all
+    standing on the ground under the whole building.
+    """
     from shapely.affinity import translate
 
     counts = {"massing": 0, "footprint_only": 0}
-    if result is None or result.gdf is None or result.gdf.empty:
-        return None, None, counts
-    gdf = result.gdf
-    heights = gdf["height_m"] if "height_m" in gdf.columns else None
+    solids, flats = volumes(result)
     massing: list = []
     flat: list = []
-    for i, geom in enumerate(gdf.geometry):
-        if geom is None or geom.is_empty:
-            continue
-        h = _known_height(heights.iloc[i]) if heights is not None else None
-        base = _base_elevation(geom, terrain)
-        for poly in _clean_polygons(geom):
+    bases: dict[int, float] = {}
+    for vol in solids:
+        key = id(vol.ground)
+        if key not in bases:
+            bases[key] = _base_elevation(vol.ground, terrain)
+        base = bases[key]
+        for poly in _clean_polygons(vol.geom):
             local = translate(poly, -origin[0], -origin[1])
             try:
-                if h is not None:
-                    m = trimesh.creation.extrude_polygon(local, h)
-                    m.apply_translation([0, 0, base])
-                    massing.append(m)
-                    counts["massing"] += 1
-                else:
-                    v2, f = trimesh.creation.triangulate_polygon(local, engine="earcut")
-                    v2, f = np.asarray(v2, dtype="float64"), np.asarray(f)
-                    if len(f) == 0:
-                        continue
-                    # Force counter-clockwise so the face points up.
-                    p0, p1, p2 = v2[f[:, 0]], v2[f[:, 1]], v2[f[:, 2]]
-                    cross = (p1[:, 0] - p0[:, 0]) * (p2[:, 1] - p0[:, 1]) - (p1[:, 1] - p0[:, 1]) * (
-                        p2[:, 0] - p0[:, 0]
-                    )
-                    f = np.where((cross < 0)[:, None], f[:, ::-1], f)
-                    v3 = np.column_stack([v2, np.full(len(v2), base + FOOTPRINT_LIFT_M)])
-                    flat.append(trimesh.Trimesh(v3, f, process=False))
-                    counts["footprint_only"] += 1
+                m = trimesh.creation.extrude_polygon(local, vol.top_m - vol.bottom_m)
             except Exception:  # degenerate ring the triangulator rejects: skip it
                 continue
+            m.apply_translation([0, 0, base + vol.bottom_m])
+            massing.append(m)
+            counts["massing"] += 1
+    for geom in flats:
+        base = _base_elevation(geom, terrain)
+        for poly in _clean_polygons(geom):
+            try:
+                m = _flat_footprint(trimesh, translate(poly, -origin[0], -origin[1]), base + FOOTPRINT_LIFT_M)
+            except Exception:
+                continue
+            if m is not None:
+                flat.append(m)
+                counts["footprint_only"] += 1
     cat = lambda ms: trimesh.util.concatenate(ms) if ms else None  # noqa: E731
     return cat(massing), cat(flat), counts
 

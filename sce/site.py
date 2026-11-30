@@ -294,7 +294,7 @@ class Site:
         as layers arrive, so the two cannot drift apart.
         """
         clipped = self.layers_for(square)
-        raw = _gdf(self.layers.get("buildings"))
+        raw = self.layers.get("buildings")
         return {k: jsonable(_part(k, clipped, square, self.outer, raw)) for k in _wanted(layers)}
 
     def preview(self, square: AOI) -> dict[str, Any]:
@@ -387,12 +387,14 @@ def _wanted(layers: Iterable[str] | None) -> list[str]:
 
 
 def _part(
-    name: str, layers: dict[str, LayerResult], square: AOI, outer: AOI, raw_buildings: Any
+    name: str, layers: dict[str, LayerResult], square: AOI, outer: AOI, raw_buildings: LayerResult | None
 ) -> dict[str, Any]:
     """The preview keys one layer contributes, from layers already clipped to `square`."""
     if name == "buildings":
+        b = layers.get("buildings")
         return {
-            "buildings": _collection(_gdf(layers.get("buildings")), _building_props),
+            "buildings": _collection(_gdf(b), _building_props),
+            "parts": _collection(_parts_with_parent(b), _part_props),
             "context": _collection(_context(raw_buildings, square, outer), _context_props),
         }
     if name == "streets":
@@ -421,7 +423,7 @@ def layer_geojson(name: str, result: LayerResult | None, outer: AOI, square: AOI
     clipped = clip_layers({name: result}, outer, square)
     if name not in clipped:
         return None
-    raw = _gdf(result) if name == "buildings" else None
+    raw = result if name == "buildings" else None
     return jsonable(_part(name, clipped, square, outer, raw))
 
 
@@ -430,15 +432,57 @@ def square_for_load(lon: float, lat: float, half_width_m: float, outer: AOI) -> 
     return AOI.from_point(lon, lat, half_width_m, name="site", crs=outer.crs)
 
 
-def _context(buildings: Any, square: AOI, outer: AOI) -> Any:
-    """Buildings in a ring around the square, for context massing."""
-    if buildings is None or not len(buildings):
+def _context(buildings: LayerResult | None, square: AOI, outer: AOI) -> Any:
+    """Buildings in a ring around the square, for context massing.
+
+    A building drawn as `building:part` volumes appears as its outline with no
+    height (flat) plus its parts, each with a `min_height_m` base.
+    """
+    import pandas as pd
+
+    from .massing import drawn_parts, split_ids
+
+    gdf = _gdf(buildings)
+    if gdf is None or not len(gdf):
         return None
     ring = square.geometry.buffer(CONTEXT_RING_M, join_style="mitre").difference(square.geometry)
     ring = ring.intersection(outer.geometry)
-    clipped = buildings[buildings.intersects(ring)].clip(ring)
-    keep = [c for c in ("height_m",) if c in clipped.columns]
-    return clipped[[*keep, clipped.geometry.name]]
+    if ring.is_empty or ring.area <= 0:  # the square fills the fetch: no ring left
+        return None
+    clipped = gdf[gdf.intersects(ring)].clip(ring)
+    out = clipped[
+        [c for c in ("height_m", "osm_id") if c in clipped.columns] + [clipped.geometry.name]
+    ].copy()
+    if "height_m" not in out.columns:
+        out["height_m"] = np.nan
+    split = split_ids(clipped)
+    parts = drawn_parts(buildings, split) if split else None
+    if split:
+        out.loc[out["osm_id"].isin(split), "height_m"] = np.nan
+    out["min_height_m"] = 0.0
+    out["part"] = False
+    if parts is not None:
+        parts = parts[parts.intersects(ring)].clip(ring)
+        if len(parts):
+            parts = parts[["height_m", "min_height_m", parts.geometry.name]].assign(part=True)
+            out = pd.concat([out, parts], ignore_index=True)
+    return out[["height_m", "min_height_m", "part", out.geometry.name]]
+
+
+def _parts_with_parent(buildings: LayerResult | None) -> Any:
+    """The square's drawn building parts, carrying their building's type and use for colouring."""
+    from .massing import PARENT_COL, drawn_parts
+
+    parts = drawn_parts(buildings)
+    if parts is None:
+        return None
+    gdf = buildings.gdf
+    cols = [c for c in ("building", "building:levels", "use", "use_source") if c in gdf.columns]
+    parent = gdf.drop_duplicates("osm_id").set_index("osm_id")[cols]
+    out = parts[["height_m", "height_source", "min_height_m", PARENT_COL, parts.geometry.name]].copy()
+    for c in cols:
+        out[c] = out[PARENT_COL].map(parent[c])
+    return out
 
 
 def _with_building_use(layers: dict[str, LayerResult]) -> dict[str, LayerResult]:
@@ -527,11 +571,31 @@ def _building_props(row: dict[str, Any]) -> dict[str, Any]:
         "levels": _num(row.get("building:levels")),
         "use": _text(row.get("use")),
         "use_source": _text(row.get("use_source")),
+        "has_parts": bool(row.get("has_parts") is True or row.get("has_parts") == 1),
     }
 
 
 def _context_props(row: dict[str, Any]) -> dict[str, Any]:
-    return {"height_m": _num(row.get("height_m"))}
+    return {
+        "height_m": _num(row.get("height_m")),
+        "min_height_m": _num(row.get("min_height_m")) or 0.0,
+        "part": bool(row.get("part") == 1),
+    }
+
+
+def _part_props(row: dict[str, Any]) -> dict[str, Any]:
+    """A drawn `building:part`: its own height and base, its building's type and use."""
+    src = row.get("height_source")
+    return {
+        "height_m": _num(row.get("height_m")),
+        "min_height_m": _num(row.get("min_height_m")) or 0.0,
+        "height_source": src if isinstance(src, str) else "",
+        "building": _text(row.get("building")),
+        "levels": _num(row.get("building:levels")),
+        "use": _text(row.get("use")),
+        "use_source": _text(row.get("use_source")),
+        "parent_id": _text(row.get("parent_id")),
+    }
 
 
 def _street_props(row: dict[str, Any]) -> dict[str, Any]:

@@ -483,11 +483,16 @@ def test_layer_events_carry_the_same_geojson_as_preview(client):
         "contour_interval_m": prev["contour_interval_m"],
     }
     first = by["buildings"]["geojson"]
-    assert set(first) == {"buildings", "context"}
+    assert set(first) == {"buildings", "parts", "context"}
     assert first["context"] == prev["context"]
+    assert first["parts"] == prev["parts"]
     upd = next(d for d in ev if d.get("update"))
     assert upd["layer"] == "buildings"
-    assert upd["geojson"] == {"buildings": prev["buildings"], "context": prev["context"]}
+    assert upd["geojson"] == {
+        "buildings": prev["buildings"],
+        "parts": prev["parts"],
+        "context": prev["context"],
+    }
     assert ev[-1] is upd
 
 

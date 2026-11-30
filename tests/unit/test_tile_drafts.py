@@ -345,7 +345,7 @@ def test_sse_streams_draft_events_before_each_real_event(monkeypatch, net, clien
         assert d["ok"] is True and d["provider"] == f"tiles_{d['layer']}" and d["features"] > 0
     # same geojson shape as a real layer event
     by = {d["layer"]: d for d in drafts}
-    assert set(by["buildings"]["geojson"]) == {"buildings", "context"}
+    assert set(by["buildings"]["geojson"]) == {"buildings", "parts", "context"}
     assert set(by["streets"]["geojson"]) == {"streets"}
     assert set(by["landuse"]["geojson"]) == {"landuse"}
     assert "geojson" not in by["amenities"]
