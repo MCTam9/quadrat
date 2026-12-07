@@ -216,6 +216,10 @@ def _save_snapshot(site: Site) -> None:
     store = STORE
     if store is None:
         return
+    if site.transient_gaps:
+        # A fallback after a failure must not outlive this load; the next one retries.
+        log.info("not saving snapshot for %s: fell back for %s", site.key, sorted(site.transient_gaps))
+        return
 
     def run() -> None:
         try:
@@ -446,6 +450,10 @@ async def load(req: LoadRequest) -> StreamingResponse:
         try:
             key = site_key(req.lon, req.lat, padded_half_width(req.half_width_m))
             known = _lookup(key)
+            if known is not None and known.transient_gaps:
+                # Loaded while a provider was failing: try again rather than repeat the gap.
+                log.info("reloading %s: earlier load fell back for %s", key, sorted(known.transient_gaps))
+                known = None
             if known is not None:
                 for name, result in known.layers.items():
                     on_layer(name, result, 0)

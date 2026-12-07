@@ -45,3 +45,42 @@ export function sharesFromBuildings(fc: GeoJSON.FeatureCollection | null): Heigh
 export function knownShare(s: HeightShares): number {
   return Math.max(0, Math.min(1, 1 - s.unknown));
 }
+
+const FALLBACK_LAYER: Record<string, string> = {
+  building_height: "Building heights",
+  buildings: "Buildings",
+  streets: "Streets",
+  landuse: "Land use",
+  amenities: "Amenities",
+  terrain: "Terrain",
+  landcover: "Land cover",
+};
+
+export const LIDAR_FALLBACK_NOTE =
+  "LiDAR heights did not load this time (the Environment Agency service failed), so only buildings with OSM height or storey tags have a height. Load the site again to retry.";
+
+/** True when this load's building heights fell back because the EA LiDAR request failed. */
+export function lidarFailed(layers: Record<string, { fallback?: string[] }> | undefined): boolean {
+  return (layers?.building_height?.fallback ?? []).some((f) => f.startsWith("ea_lidar"));
+}
+
+/**
+ * Plain-language lines for layers that came from a fallback because a better source failed on
+ * this load (`layers[name].fallback` in the analysis). Such gaps are usually temporary: the
+ * server does not reuse or save a site loaded this way, so loading it again retries.
+ */
+export function fallbackNotes(layers: Record<string, { fallback?: string[] }> | undefined): string[] {
+  const out: string[] = [];
+  for (const [name, layer] of Object.entries(layers ?? {})) {
+    const failed = layer.fallback ?? [];
+    if (!failed.length) continue;
+    if (name === "building_height" && lidarFailed(layers)) {
+      out.push(LIDAR_FALLBACK_NOTE);
+    } else if (failed.some((f) => f.startsWith("overpass"))) {
+      out.push(`${FALLBACK_LAYER[name] ?? name}: OpenStreetMap did not answer in time, so approximate map-tile data stands in. Load the site again to retry.`);
+    } else {
+      out.push(`${FALLBACK_LAYER[name] ?? name}: the preferred source failed this time, so a fallback stands in. Load the site again to retry.`);
+    }
+  }
+  return out;
+}

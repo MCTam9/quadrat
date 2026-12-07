@@ -17,8 +17,10 @@ which also makes each cache entry reusable by neighbouring sites.
 
 The DSM is last-return: it keeps roofs but drops part of the tree canopy, and
 survey epochs differ between tiles (2000s to 2022). Coverage is England only and
-patchy; where the service returns nothing the provider raises so the registry
-falls through to GHS-BUILT-H.
+patchy; where the service returns no survey the provider returns None (no data
+here, recorded as empty) and the registry falls through to GHS-BUILT-H. A timeout
+or service error raises instead, which marks the result as a transient fallback
+(`LayerResult.fallback`) so the site is reloaded rather than reused.
 """
 
 from __future__ import annotations
@@ -177,7 +179,9 @@ class EaLidarBuildingHeightProvider(Provider):
                 ndsm[row : row + h, col : col + w] = dsm - dtm
 
         if not np.isfinite(ndsm).any():
-            raise RuntimeError("ea_lidar_ndsm: no LiDAR coverage returned for this AOI")
+            # No survey here: a fact about the place (registry records it as empty), not a
+            # failure worth retrying on the next load.
+            return None
 
         mosaic_transform = Affine(1.0, 0.0, gx0, 0.0, -1.0, gy1)
         span = max(aoi.bounds_metric[2] - aoi.bounds_metric[0], 1.0)

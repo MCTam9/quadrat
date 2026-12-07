@@ -34,7 +34,9 @@ from .aoi import AOI
 from .raster import SiteRaster
 from .types import LayerResult, Source
 
-FORMAT_VERSION = 2
+# 3: layers carry `fallback`. Bumping also drops v2 snapshots saved after a transient
+# provider failure (e.g. EA LiDAR timing out), which were otherwise served forever.
+FORMAT_VERSION = 3
 
 
 def _aoi_to_dict(aoi: AOI) -> dict[str, Any]:
@@ -127,6 +129,7 @@ def dump(outer: AOI, layers: dict[str, LayerResult]) -> bytes:
                 "degraded": bool(res.degraded),
                 "notes": list(res.notes),
                 "findings": list(res.findings),
+                "fallback": list(res.fallback),
                 "sources": [s.to_dict() for s in res.sources],
                 "gdf": None,
                 "raster": None,
@@ -165,5 +168,6 @@ def load(data: bytes) -> tuple[AOI, dict[str, LayerResult]]:
                 degraded=e["degraded"],
                 notes=e["notes"],
                 findings=e["findings"],
+                fallback=e["fallback"],
             )
     return outer, layers

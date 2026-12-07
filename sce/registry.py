@@ -57,6 +57,7 @@ class Registry:
             if not chain:
                 raise ValueError(f"no provider named {override!r} available for layer {layer!r}")
         tried: list[str] = []
+        failed: list[str] = []
         for provider in chain:
             if not provider.commercial_ok and not allow_non_commercial:
                 log.info("skipping %s (non-commercial licence, not opted in)", provider.name)
@@ -66,6 +67,7 @@ class Registry:
             except Exception as exc:
                 log.warning("provider %s failed for %s: %s", provider.name, layer, exc)
                 tried.append(f"{provider.name}: {type(exc).__name__}: {exc}")
+                failed.append(f"{provider.name}: {type(exc).__name__}: {exc}")
                 continue
             if result is None or result.is_empty:
                 log.info("provider %s returned nothing for %s", provider.name, layer)
@@ -73,6 +75,8 @@ class Registry:
                 continue
             if tried:
                 result.notes.append("fell back after: " + "; ".join(tried))
+            if failed:
+                result.fallback = [*result.fallback, *failed]
             return result
         log.warning("no provider produced %s (tried: %s)", layer, tried or "none available")
         return None

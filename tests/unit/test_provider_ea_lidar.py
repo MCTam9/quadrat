@@ -98,3 +98,61 @@ def test_stalled_service_gives_up_within_budget(monkeypatch, tmp_path):
     with pytest.raises(RuntimeError, match="pending"):
         mod.EaLidarBuildingHeightProvider().fetch(aoi, Cache(tmp_path))
     assert time.monotonic() - t0 < 1.5
+
+
+def _lidar_then_stub_ghsl(monkeypatch):
+    """Point the registry's height chain at the real LiDAR provider, then a canned GHSL result."""
+    from sce.providers import height_ea_lidar as mod
+    from sce.registry import REGISTRY
+    from sce.types import LayerResult
+
+    class Ghsl(GhslBuildingHeightProvider):
+        def fetch(self, aoi, cache):
+            return LayerResult(layer="building_height", provider=self.name, data={"mean_height_m": 9.0})
+
+    chain = [mod.EaLidarBuildingHeightProvider(), Ghsl()]
+    monkeypatch.setattr(REGISTRY, "_by_layer", {"building_height": chain})
+
+
+def test_no_survey_is_empty_not_a_failure(monkeypatch, tmp_path):
+    """No LiDAR here is a fact about the place: the registry falls through without a `fallback`."""
+    import requests
+
+    from sce.providers import height_ea_lidar as mod
+    from sce.registry import REGISTRY
+
+    class Resp:
+        def __init__(self, content, url):
+            self.content, self.url = content, url
+
+        def raise_for_status(self):
+            pass
+
+    def fake_get(url, params=None, timeout=None):
+        e = params["subset"][0][2:-1].split(",")
+        n = params["subset"][1][2:-1].split(",")
+        nodata = -3.4028234663852886e38
+        return Resp(_tif(int(e[0]), int(n[1]), nodata, nodata, "dtm"), url)
+
+    monkeypatch.setattr(requests, "get", fake_get)
+    aoi = _aoi(-0.128, 51.507)
+    assert mod.EaLidarBuildingHeightProvider().fetch(aoi, Cache(tmp_path, offline=False)) is None
+
+    _lidar_then_stub_ghsl(monkeypatch)
+    res = REGISTRY.fetch("building_height", aoi, Cache(tmp_path, offline=False))
+    assert res.provider == "ghsl_building_height" and res.fallback == []
+
+
+def test_a_failing_service_marks_the_fallback(monkeypatch, tmp_path):
+    from sce.providers import height_ea_lidar as mod
+    from sce.registry import REGISTRY
+
+    def down(*a, **k):
+        raise RuntimeError("EA WCS request failed after 2 attempts: 503")
+
+    monkeypatch.setattr(mod, "_fetch_tile", down)
+
+    _lidar_then_stub_ghsl(monkeypatch)
+    res = REGISTRY.fetch("building_height", _aoi(-0.128, 51.507), Cache(tmp_path))
+    assert res.provider == "ghsl_building_height"
+    assert len(res.fallback) == 1 and res.fallback[0].startswith("ea_lidar_ndsm: RuntimeError")
