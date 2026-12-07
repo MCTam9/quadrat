@@ -37,7 +37,17 @@ export interface Analysis {
     [k: string]: unknown;
   };
   assessment?: { coverage?: unknown; degraded?: boolean; warnings?: string[] };
-  layers?: Record<string, { provider?: string; coverage?: number | null; degraded?: boolean; notes?: string[] }>;
+  layers?: Record<
+    string,
+    {
+      provider?: string;
+      coverage?: number | null;
+      degraded?: boolean;
+      notes?: string[];
+      /** Better providers that failed on this load ("provider: reason"); a retry may succeed. */
+      fallback?: string[];
+    }
+  >;
 }
 
 export interface Preview {

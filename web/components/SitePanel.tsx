@@ -2,7 +2,7 @@
 
 import { Logo } from "./Logo";
 import { useRef, useState, type ComponentProps, type PointerEvent as ReactPointerEvent } from "react";
-import type { HeightShares } from "@/lib/buildings";
+import { LIDAR_FALLBACK_NOTE, lidarFailed, type HeightShares } from "@/lib/buildings";
 import { duration, num } from "@/lib/format";
 import { areaKm2, type SquareState } from "@/lib/square";
 import { formatCoords, type SiteName } from "@/lib/site-name";
@@ -129,7 +129,13 @@ export function SitePanel(p: Props) {
 
             <div className="min-h-0 flex-1 overflow-y-auto">
               <div className="p-4 pb-2">
-                <Schedule square={sq} m={m?.fabric} shares={p.shares} loading={p.stale} />
+                <Schedule
+                  square={sq}
+                  m={m?.fabric}
+                  shares={p.shares}
+                  loading={p.stale}
+                  heightFallback={lidarFailed(p.analysis?.layers) ? LIDAR_FALLBACK_NOTE : null}
+                />
                 <CompletenessLine a={p.analysis} shares={p.shares} typeKnown={p.typeKnown} />
               </div>
 

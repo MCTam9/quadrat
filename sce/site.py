@@ -220,6 +220,15 @@ class Site:
         lon, lat = self.outer.centroid_lonlat
         return site_key(lon, lat, self.outer.radius_m or 0.0)
 
+    @property
+    def transient_gaps(self) -> dict[str, list[str]]:
+        """Layers served by a fallback because a better provider failed, with the failures.
+
+        Such a site is worth keeping for the session's own requests but not worth reusing for
+        the next load or saving as a snapshot: the failure may not happen again.
+        """
+        return {name: list(r.fallback) for name, r in self.layers.items() if r.fallback}
+
     def ready(self) -> dict[str, Any]:
         """What a client needs once the site has loaded."""
         lon, lat = self.outer.centroid_lonlat
@@ -281,6 +290,7 @@ class Site:
                         "coverage": r.coverage,
                         "degraded": bool(r.degraded),
                         "notes": r.provenance()["notes"],
+                        "fallback": list(r.fallback),
                     }
                     for name, r in sorted(layers.items())
                 },

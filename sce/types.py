@@ -57,6 +57,10 @@ class LayerResult:
     # statements). Always recomputed by `Provider.summarise`; `notes` holds the
     # square-independent facts (licence caveats, fallbacks, DSM-not-DTM).
     findings: list[str] = field(default_factory=list)
+    # Better providers that FAILED (error or timeout) before this one answered, as
+    # "provider: reason". A provider that simply had no data for the place is not listed:
+    # that is a fact about the place, while a failure may not happen on the next try.
+    fallback: list[str] = field(default_factory=list)
 
     @property
     def is_empty(self) -> bool:

@@ -234,7 +234,7 @@ def test_analyse(client):
     sq = d["aoi"]["square"]
     assert sq["type"] == "Polygon"
     assert abs(sq["coordinates"][0][0][0] - LON) < 0.01
-    assert set(d["layers"]["buildings"]) == {"provider", "coverage", "degraded", "notes"}
+    assert set(d["layers"]["buildings"]) == {"provider", "coverage", "degraded", "notes", "fallback"}
     assert d["layers"]["buildings"]["coverage"] == pytest.approx(0.5)
     assert "graph" not in json.dumps(d["layers"])
 
@@ -507,3 +507,26 @@ def test_restored_site_events_carry_geojson_too(client, store):
     ev = [d for k, d in _load_square(client) if k == "layer"]
     assert all(d["ms"] == 0 for d in ev if not d.get("update"))
     assert next(d for d in ev if d["layer"] == "streets")["geojson"]["streets"]["features"]
+
+
+def test_a_load_that_fell_back_is_neither_saved_nor_reused(client, store, monkeypatch, calls):
+    """A provider failure (e.g. EA LiDAR timing out) must not freeze the gap for later loads."""
+    from dataclasses import replace
+
+    def flaky_fetch(aoi, cache, *a, on_layer=None, only=None, **kw):
+        calls.append(aoi)
+        layers = {k: v for k, v in _layers(aoi).items() if only is None or k in only}
+        layers["buildings"] = replace(layers["buildings"], fallback=["osm_buildings: TimeoutError: slow"])
+        for name, res in layers.items():
+            if on_layer:
+                on_layer(name, res)
+        return layers
+
+    monkeypatch.setattr("sce.pipeline.fetch_layers", flaky_fetch)
+    _load(client)
+    assert store.puts == 0
+    layers = client.post("/api/analyse", json=_body()).json()["layers"]
+    assert layers["buildings"]["fallback"] == ["osm_buildings: TimeoutError: slow"]
+    n = len(calls)
+    _load(client)  # same instance, site still in memory: fetched again all the same
+    assert len(calls) == n + 1

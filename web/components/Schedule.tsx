@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useState } from "react";
-import { knownShare, type HeightShares } from "@/lib/buildings";
+import { fallbackNotes, knownShare, lidarFailed, type HeightShares } from "@/lib/buildings";
 import { asNum, num, pct } from "@/lib/format";
 import { areaKm2, type SquareState } from "@/lib/square";
 import type { Analysis, Metrics } from "@/lib/types";
@@ -116,14 +116,18 @@ export function Schedule({
   m,
   shares,
   loading,
+  heightFallback,
 }: {
   square: SquareState;
   m?: Metrics;
   shares: HeightShares | null;
   loading: boolean;
+  /** Why heights are thinner than usual on this load (a source failed), if one did. */
+  heightFallback?: string | null;
 }) {
   const known = shares ? knownShare(shares) : asNum(m?.fsi_coverage);
-  const warn = densityWarning(m, known);
+  const density = densityWarning(m, known);
+  const warn = heightFallback && density ? `${density} ${heightFallback}` : density;
   const wait = !m;
   const val = (v: React.ReactNode) => (wait ? <span className="skeleton inline-block h-6 w-16 align-middle" aria-label="Loading" /> : v);
   return (
@@ -211,7 +215,9 @@ export function CompletenessLine({
   const heights = shares ? knownShare(shares) : (asNum(fab?.fsi_coverage) ?? asNum(L.buildings?.coverage));
   const unmapped = asNum(lu?.landuse_unmapped_fraction);
   const landMapped = unmapped == null ? null : 1 - unmapped;
-  const warnings = a.assessment?.warnings ?? [];
+  const failed = fallbackNotes(L);
+  // The raw "fell back after: ..." warnings are replaced by the plain-language lines above.
+  const warnings = [...failed, ...(a.assessment?.warnings ?? []).filter((w) => !w.includes("fell back after"))];
   const errors = Object.entries(a.metrics?.errors ?? {});
   const terrainNote = L.terrain?.provider?.includes("copernicus")
     ? "Surface model (30 m): includes roofs and trees, so slopes read high in built-up areas."
@@ -225,9 +231,13 @@ export function CompletenessLine({
   const worst = known.length ? known.reduce((a, b) => (b[1] < a[1] ? b : a)) : null;
   const thin = known.filter((i) => i[1] < 0.5).length;
   const pct = (v: number) => `${Math.round(v * 100)} %`;
-  const summary = !worst
-    ? ""
-    : thin > 1
+  const summary = failed.length
+    ? lidarFailed(L)
+      ? "LiDAR did not load: heights from OSM tags only"
+      : "A source failed this time: load again to retry"
+    : !worst
+      ? ""
+      : thin > 1
       ? `${thin} gaps, worst: ${worst[0]} ${pct(worst[1])}`
       : thin === 1
         ? `Gap: ${worst[0]} only ${pct(worst[1])}`

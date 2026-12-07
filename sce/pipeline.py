@@ -253,6 +253,7 @@ def _tiles_fallback(layer: str, aoi: AOI, cache: Any, registry: Any, budget_s: f
     result = registry.fetch(layer, aoi, cache, override=f"tiles_{layer}")
     if result is not None:
         result.notes.append(f"Overpass did not answer within {budget_s:g} s; map tiles stand in")
+        result.fallback = [*result.fallback, f"overpass: no answer within {budget_s:g} s"]
     return result
 
 

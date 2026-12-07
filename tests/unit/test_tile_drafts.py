@@ -183,6 +183,7 @@ def test_failed_overpass_falls_back_to_tiles_through_the_registry(monkeypatch, n
     assert time.perf_counter() - started < 5  # did not wait for the 60 s budget
     assert {n: r.provider for n, r in out.items()} == {n: f"tiles_{n}" for n in FOUR}
     assert all(r.degraded and any("fell back after" in n for n in r.notes) for r in out.values())
+    assert all(r.fallback and r.fallback[0].startswith("osm_") for r in out.values())
     assert len(net.tile_calls) == 2
 
 

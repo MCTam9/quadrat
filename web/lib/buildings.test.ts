@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classifySource, knownShare, parseHeightShares, sharesFromBuildings } from "./buildings";
+import { classifySource, fallbackNotes, knownShare, parseHeightShares, sharesFromBuildings } from "./buildings";
 
 describe("classifySource", () => {
   it("maps vocabulary classes", () => {
@@ -31,5 +31,20 @@ describe("height source shares", () => {
     const s = sharesFromBuildings({ type: "FeatureCollection", features: [f("lidar", 10), f("levels", 6), f("", null), f("", null)] });
     expect(s && knownShare(s)).toBeCloseTo(0.5);
     expect(sharesFromBuildings(null)).toBeNull();
+  });
+});
+
+describe("fallbackNotes", () => {
+  it("is empty when nothing fell back", () => {
+    expect(fallbackNotes(undefined)).toEqual([]);
+    expect(fallbackNotes({ building_height: { fallback: [] }, buildings: {} })).toEqual([]);
+  });
+  it("names a LiDAR failure and says how to retry", () => {
+    const [note] = fallbackNotes({ building_height: { fallback: ["ea_lidar_ndsm: RuntimeError: 4 tiles still pending after 75 s"] } });
+    expect(note).toMatch(/LiDAR heights did not load/);
+    expect(note).toMatch(/Load the site again/);
+  });
+  it("names an Overpass timeout by layer", () => {
+    expect(fallbackNotes({ streets: { fallback: ["overpass: no answer within 20 s"] } })[0]).toMatch(/^Streets: OpenStreetMap did not answer/);
   });
 });
